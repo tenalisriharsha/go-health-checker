@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -97,6 +98,53 @@ func TestParseConfigCaseVariantKeyRejected(t *testing.T) {
 	}
 }
 
+// TestParseConfigRejectsDuplicateEndpointNames guards against issue #5:
+// two endpoints sharing the same name must be rejected, since downstream
+// reporting identifies endpoints by name and silently accepting duplicates
+// makes results ambiguous.
+func TestParseConfigRejectsDuplicateEndpointNames(t *testing.T) {
+	_, err := ParseConfig([]byte(`{
+		"endpoints": [
+			{"name": "a", "url": "http://x.test"},
+			{"name": "a", "url": "http://y.test"}
+		]
+	}`))
+	if err == nil {
+		t.Fatal("expected error for duplicate endpoint name \"a\", got nil")
+	}
+}
+
+// TestParseConfigRejectsEmptyHost guards against issue #5: a URL like
+// "http://:80" parses successfully with an empty hostname, which net/url
+// does not reject, but it is not a usable endpoint and must fail validation.
+func TestParseConfigRejectsEmptyHost(t *testing.T) {
+	_, err := ParseConfig([]byte(`{
+		"endpoints": [{"name": "a", "url": "http://:80"}]
+	}`))
+	if err == nil {
+		t.Fatal("expected error for url with empty host \"http://:80\", got nil")
+	}
+}
+
+// TestParseConfigRejectsOutOfRangeTimeout guards against issue #5: a
+// timeout_ms value large enough that timeout_ms * time.Millisecond
+// overflows int64 silently turns into a negative time.Duration from
+// Config.Timeout(), rather than falling back to the default or being
+// rejected outright. Such out-of-range values must be rejected at parse
+// time.
+func TestParseConfigRejectsOutOfRangeTimeout(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{
+		"timeout_ms": 9223372036854775807,
+		"endpoints": [{"name": "a", "url": "http://x.test"}]
+	}`))
+	if err == nil {
+		if got := cfg.Timeout(); got <= 0 {
+			t.Fatalf("expected an error for out-of-range timeout_ms, got no error and a non-positive Timeout() of %v", got)
+		}
+		t.Fatal("expected error for out-of-range timeout_ms, got nil")
+	}
+}
+
 func TestLoadConfigMissingFile(t *testing.T) {
 	if _, err := LoadConfig(filepath.Join(t.TempDir(), "nope.json")); err == nil {
 		t.Error("expected error for missing file, got nil")
@@ -115,6 +163,32 @@ func TestLoadConfigRoundTrip(t *testing.T) {
 	}
 	if cfg.Endpoints[0].Name != "a" {
 		t.Errorf("expected endpoint name %q, got %q", "a", cfg.Endpoints[0].Name)
+	}
+}
+
+// TestExampleConfigDoesNotProbeThirdPartyHosts guards against issue #5: the
+// documented quick-start config.example.json probed third-party sites
+// (httpbin.org was the source of a timeout reported in an earlier
+// screenshot), making the "run the example" quick-start flaky depending on
+// the health of hosts nobody in this project controls. The example config
+// must only reference stable/local endpoints.
+func TestExampleConfigDoesNotProbeThirdPartyHosts(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "config.example.json"))
+	if err != nil {
+		t.Fatalf("read config.example.json: %v", err)
+	}
+	cfg, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse config.example.json: %v", err)
+	}
+	for _, ep := range cfg.Endpoints {
+		u, err := url.Parse(ep.URL)
+		if err != nil {
+			t.Fatalf("endpoint %q: parse url %q: %v", ep.Name, ep.URL, err)
+		}
+		if u.Hostname() == "httpbin.org" {
+			t.Errorf("endpoint %q uses third-party host %q, which is a known source of flaky timeouts; point the example at a local test server or a stable endpoint instead", ep.Name, u.Hostname())
+		}
 	}
 }
 
