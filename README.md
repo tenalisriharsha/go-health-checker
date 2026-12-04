@@ -79,6 +79,12 @@ results slice, so output order matches the config and no mutex is needed.
 Requires Go 1.22 or newer.
 
 ```sh
+go install github.com/tenalisriharsha/go-health-checker@latest
+```
+
+Or build from a local clone:
+
+```sh
 git clone https://github.com/tenalisriharsha/go-health-checker.git
 cd go-health-checker
 go build -o go-health-checker .

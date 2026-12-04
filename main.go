@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 
-	"go-health-checker/checker"
+	"github.com/tenalisriharsha/go-health-checker/checker"
 )
 
 func main() {
