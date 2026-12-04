@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"time"
@@ -24,7 +25,11 @@ type Config struct {
 	Endpoints []Endpoint `json:"endpoints"`
 }
 
-// Timeout returns the configured timeout, or DefaultTimeout if unset/invalid.
+// maxTimeoutMs is the largest timeout_ms that can be converted to a
+// time.Duration (nanoseconds) without overflowing int64.
+const maxTimeoutMs = int64(math.MaxInt64) / int64(time.Millisecond)
+
+// Timeout returns the configured timeout, or DefaultTimeout if unset.
 func (c Config) Timeout() time.Duration {
 	if c.TimeoutMs <= 0 {
 		return DefaultTimeout
@@ -86,15 +91,24 @@ func ParseConfig(data []byte) (Config, error) {
 		}
 	}
 
+	if int64(cfg.TimeoutMs) > maxTimeoutMs {
+		return Config{}, fmt.Errorf("timeout_ms %d is out of range (max %d)", cfg.TimeoutMs, maxTimeoutMs)
+	}
+
 	if len(cfg.Endpoints) == 0 {
 		return Config{}, fmt.Errorf("config must define at least one endpoint")
 	}
+	seenNames := make(map[string]bool, len(cfg.Endpoints))
 	for i, ep := range cfg.Endpoints {
 		if ep.Name == "" {
 			return Config{}, fmt.Errorf("endpoint %d: name is required", i)
 		}
+		if seenNames[ep.Name] {
+			return Config{}, fmt.Errorf("endpoint %q: duplicate name", ep.Name)
+		}
+		seenNames[ep.Name] = true
 		u, err := url.Parse(ep.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 			return Config{}, fmt.Errorf("endpoint %q: invalid url %q", ep.Name, ep.URL)
 		}
 	}
