@@ -100,6 +100,7 @@ func (c *Checker) check(ep Endpoint) Result {
 		return res
 	}
 	defer resp.Body.Close()
+	res.StatusCode = resp.StatusCode
 	// Drain a bounded amount so connections can be reused.
 	_, drainErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	res.LatencyMs = time.Since(start).Milliseconds()
@@ -108,7 +109,6 @@ func (c *Checker) check(ep Endpoint) Result {
 		return res
 	}
 
-	res.StatusCode = resp.StatusCode
 	res.Healthy = resp.StatusCode >= 200 && resp.StatusCode < 400
 	if !res.Healthy {
 		res.Error = fmt.Sprintf("unexpected status %d", resp.StatusCode)

@@ -303,6 +303,42 @@ func TestCheckSlowBodyUnhealthyOnTimeout(t *testing.T) {
 	}
 }
 
+// TestCheckTruncatedBodyReportsStatusCode guards against issue #18: a server
+// that sends a valid status line and a Content-Length larger than the bytes
+// it actually writes before closing the connection must still report the
+// status code it sent, even though draining the (truncated) body fails.
+func TestCheckTruncatedBodyReportsStatusCode(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		// Discard the request line/headers; we don't need to parse them for this test.
+		buf := make([]byte, 4096)
+		_, _ = conn.Read(buf)
+		// Promise 100 body bytes via Content-Length but only send 5, then close.
+		_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nshort"))
+	}()
+
+	res := New(time.Second).check(Endpoint{Name: "truncated", URL: "http://" + l.Addr().String() + "/"})
+	if res.Healthy {
+		t.Errorf("expected unhealthy for a truncated body, got healthy result: %+v", res)
+	}
+	if res.Error == "" {
+		t.Error("expected an error describing the truncated body read, got none")
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("expected StatusCode to be 200 (the status line the server actually sent) even though the body drain failed, got %d", res.StatusCode)
+	}
+}
+
 func TestCheckAllPreservesOrderAndSummarizes(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ok", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
