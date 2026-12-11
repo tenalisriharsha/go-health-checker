@@ -145,6 +145,21 @@ func TestParseConfigRejectsOutOfRangeTimeout(t *testing.T) {
 	}
 }
 
+// TestParseConfigRejectsNegativeTimeout guards against issue #19: a
+// negative timeout_ms (e.g. from a typo or bad arithmetic in a generated
+// config) must be rejected outright, not silently treated as "unset" and
+// replaced with DefaultTimeout. This mirrors the existing rejection of a
+// negative -timeout CLI flag.
+func TestParseConfigRejectsNegativeTimeout(t *testing.T) {
+	_, err := ParseConfig([]byte(`{
+		"timeout_ms": -100,
+		"endpoints": [{"name": "a", "url": "http://x.test"}]
+	}`))
+	if err == nil {
+		t.Fatal("expected error for negative timeout_ms, got nil")
+	}
+}
+
 func TestLoadConfigMissingFile(t *testing.T) {
 	if _, err := LoadConfig(filepath.Join(t.TempDir(), "nope.json")); err == nil {
 		t.Error("expected error for missing file, got nil")

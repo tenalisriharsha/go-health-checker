@@ -91,6 +91,9 @@ func ParseConfig(data []byte) (Config, error) {
 		}
 	}
 
+	if cfg.TimeoutMs < 0 {
+		return Config{}, fmt.Errorf("timeout_ms %d must not be negative", cfg.TimeoutMs)
+	}
 	if int64(cfg.TimeoutMs) > maxTimeoutMs {
 		return Config{}, fmt.Errorf("timeout_ms %d is out of range (max %d)", cfg.TimeoutMs, maxTimeoutMs)
 	}
