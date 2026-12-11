@@ -142,6 +142,28 @@ func TestNegativeTimeoutRejected(t *testing.T) {
 	}
 }
 
+// TestNegativeConfigTimeoutRejected guards against issue #19: a negative
+// timeout_ms in the config file must be rejected the same way a negative
+// -timeout flag is, not silently replaced with the default timeout.
+func TestNegativeConfigTimeoutRejected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfg := writeConfigWithTimeout(t, dir, "config.json", srv.URL, -100)
+
+	stdout, stderr, code := runCLI(t, dir, "-config", cfg)
+	if code != 2 {
+		t.Errorf("exit code = %d, want 2", code)
+	}
+	if stdout != "" {
+		t.Errorf("expected no report on stdout, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "timeout_ms") {
+		t.Errorf("stderr should explain the bad timeout_ms, got %q", stderr)
+	}
+}
+
 // -timeout must override the config's timeout_ms, not just reject negative
 // values. A server that responds slower than -timeout but faster than the
 // config's generous timeout_ms should be reported unhealthy only when
